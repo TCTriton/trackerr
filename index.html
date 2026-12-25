@@ -55,6 +55,9 @@ progress{appearance:none;width:100%;border:0;border-radius:9px;overflow:hidden;b
 .toast{position:fixed;top:calc(16px + env(safe-area-inset-top,0px));left:16px;right:16px;margin:auto;max-width:340px;z-index:9;background:var(--mint);color:#08201a;padding:14px;border-radius:16px;text-align:center;font-weight:700;animation:pop .4s}
 #view{animation:up .3s ease-out}@keyframes pop{from{transform:scale(.5);opacity:0}}@keyframes up{from{transform:translateY(12px);opacity:0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.day{display:grid;grid-template-columns:3em 1fr 44px 44px;gap:6px;align-items:start;margin-top:6px}.day b{line-height:44px}.day .pick{margin:0}.day .mv{padding:0}
+.cal .rest{opacity:.45}.cal .sch::after{content:"•";display:block;line-height:.4}.cal .sch,.cal .rest{line-height:1.2}.cal .sel{box-shadow:0 0 0 2px var(--ink)}
+.week small:last-child{font-size:.6rem;white-space:nowrap}.opt{display:flex;width:100%;justify-content:space-between;align-items:center;margin-top:4px;background:var(--bg);border:0;border-radius:12px;padding:8px 12px}#panel h2{font-size:.95rem;margin-top:8px}#panel section{padding:12px}
 </style></head><body><main><div id="login"><h1>Workout Tracker</h1><p>Sign in to log workouts and compete with friends and family.</p><button id="go" class="wide">Sign in with Google</button></div><p id="status" role="status"></p><div id="app" hidden><header><b>My Tracker</b><button id="bSet" aria-label="Menu and settings">☰</button><button id="bMe" aria-label="Account">👤</button></header><div id="panel"></div>
 <nav><button id="tHome" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</button><button id="tDay" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M18 6v12M21 9v6M6 12h12"/></svg>Workout</button><button id="tCal" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>Calendar</button><button id="tHist" aria-pressed="false">History</button><button id="tPlan" aria-pressed="false">Swaps</button><button id="tRank" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/></svg>Rank</button></nav>
 
@@ -81,21 +84,34 @@ let logs={},P={list:base(),custom:[]},days=5,sel=key(new Date()),month=parse(sel
 const info=n=>LIB[n]||{n,s:2,r:"8–12",d:"Your own exercise."};
 const has=k=>!!logs[k]&&Object.values(logs[k].sets).some(s=>s.done||s.r||s.w);
 const exList=(k,name)=>has(k)&&logs[k].workout===name?logs[k].ex||base()[name]:P.list[name];
-const plan=k=>{const w=parse(k).getDay();return w&&w<=(logs[k]?.days||days)?names[w-1]:null};
+const DN=["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"],dow=k=>(parse(k).getDay()+6)%7;
+const weekOn=k=>{const h=(P.hist||[]).filter(x=>x.from<=k).pop();return h?h.week:DN.map((_,i)=>i<(logs[k]?.days||days)?names[i]:"")};
+const nameOf=k=>typeof logs[k]?.workout==="string"?logs[k].workout:weekOn(k)[dow(k)];
+const weekKeys=k=>DN.map((_,i)=>{const d=parse(k);d.setDate(d.getDate()-dow(k)+i);return key(d)});
+const planned=k=>weekKeys(k).filter(nameOf).length;
+function setWeek(w){const from=key(new Date());P.hist=[...(P.hist||[]).filter(x=>x.from<from),{from,week:w}];store("plan",P);render()}
+function swapper(){const c=el("select",{ariaLabel:"Swap with another day",disabled:!ready},option("","Swap with another day…"),...weekKeys(sel).filter(k=>k!==sel).map(k=>option(k,DN[dow(k)]+": "+(nameOf(k)||"Rest"))));
+c.onchange=()=>{const k=c.value;if(!k)return;if(has(k)||has(sel)){cheer("A day with logged sets can’t be swapped");return}const a=nameOf(sel),b=nameOf(k);for(const[d,n]of[[sel,b],[k,a]]){logs[d]={workout:n,sets:{},days};store(d,logs[d])}render();cheer("Days swapped")};return c}
+function scheduleBox(){const w=weekOn(key(new Date())),box=el("section",{},el("h2",{textContent:"Weekly schedule"}),el("p",{textContent:"Repeats from today. Picking a workout used on another day swaps the two."}));
+DN.forEach((d,i)=>{const c=el("select",{ariaLabel:d+" workout",disabled:!ready},option("","Rest"),...names.map(n=>option(n)));c.value=w[i];
+c.onchange=()=>{const n=[...w],j=n.indexOf(c.value);if(c.value&&j>=0)n[j]=n[i];n[i]=c.value;setWeek(n)};
+const mv=(t,step)=>el("button",{className:"mv",textContent:t,ariaLabel:"Move "+d+(step<0?" up":" down"),disabled:!ready||i+step<0||i+step>6,onclick:()=>{const n=[...w];[n[i],n[i+step]]=[n[i+step],n[i]];setWeek(n)}});
+box.append(el("div",{className:"day"},el("b",{textContent:d.slice(0,3)}),el("span",{},c),mv("↑",-1),mv("↓",1)))});return box}
 const count=k=>Object.values(logs[k]?.sets||{}).filter(s=>s.done).length;
 function state(k){const l=logs[k];if(!l||!l.workout)return"";const n=count(k);return n&&n>=exList(k,l.workout).length*2?"done":n?"part":""}
 function el(t,a={},...c){const e=Object.assign(document.createElement(t),a);e.append(...c);return e}
-function store(id,data){clearTimeout(timers[id]);if(col)timers[id]=setTimeout(async()=>{try{await col.doc(id).set(data);$("status").textContent="Saved";share()}catch(e){$("status").textContent="Couldn’t save online. Check your connection and edit again."}},800)}
+const pending={};
+function store(id,data){clearTimeout(timers[id]);if(col)timers[id]=setTimeout(pending[id]=async()=>{clearTimeout(timers[id]);delete pending[id];try{await col.doc(id).set(data);$("status").textContent="Saved";share()}catch(e){$("status").textContent="Couldn’t save online. Check your connection and edit again."}},800)}
 function last(n,k){for(const d of Object.keys(logs).sort().reverse()){if(d>=k)continue;const l=logs[d],i=l.workout?exList(d,l.workout).indexOf(n):-1;if(i>=0){const s=[0,1,2].map(j=>l.sets[i+"-"+j]).filter(x=>x&&x.done);if(s.length)return s.map(x=>(x.w||0)+" lb × "+(x.r||0)).join(", ")}}return""}
 const tabs={home:"tHome",day:"tDay",cal:"tCal",hist:"tHist",plan:"tPlan",rank:"tRank"};
 function render(){document.documentElement.dataset.theme=P.light?"light":"dark";$("panel").textContent="";$("panel").dataset.k="";if(ready)face();for(const t in tabs)$(tabs[t]).setAttribute("aria-pressed",tab===t||t==="day"&&(tab==="hist"||tab==="plan"));const v=$("view");v.textContent="";v.style.animation="none";void v.offsetWidth;v.style.animation="";({home:homeView,day:dayView,cal:calView,hist:histView,plan:planView,rank:rankView})[tab](v);v.querySelectorAll("select").forEach(nicer);if(tab==="hist"||tab==="plan")v.prepend(el("button",{textContent:"Back to workout",onclick:()=>$("tDay").click()}))}
 const option=(value,text=value)=>el("option",{value,textContent:text});
-function dayView(v){const name=logs[sel]?.workout||plan(sel);
+function dayView(v){const name=nameOf(sel);
 const pick=el("input",{type:"date",value:sel,ariaLabel:"Date",onchange:e=>{if(e.target.value){sel=e.target.value;render()}}});
 const sw=el("select",{ariaLabel:"Workout",disabled:!ready},option("","Rest"),...names.map(n=>option(n)));sw.value=name||"";
 sw.onchange=()=>{if(has(sel)&&!sw.dataset.ok){sw.dataset.ok=1;$("status").textContent="Switching clears this day’s log. Choose again to confirm.";sw.value=name;return}logs[sel]={workout:sw.value,sets:{},days};store(sel,logs[sel]);render()};
-const week=el("div",{className:"week"});for(let i=0;i<7;i++){const d=parse(sel);d.setDate(d.getDate()-(d.getDay()+6)%7+i);const k=key(d);week.append(el("button",{className:(k===sel?"on ":"")+state(k),ariaLabel:nice(k),onclick:()=>{sel=k;render()}},el("small",{textContent:d.toLocaleDateString(undefined,{weekday:"short"})}),el("b",{textContent:d.getDate()})))}
-v.append(el("h1",{textContent:name||"Rest day"}),el("p",{textContent:nice(sel)}),el("section",{},el("b",{textContent:"Week goal: "+week.querySelectorAll(".done").length+" of "+days+" workouts"}),el("progress",{className:"goal",max:days,value:week.querySelectorAll(".done").length})),week,el("div",{className:"row"},pick,sw));
+const week=el("div",{className:"week"});for(let i=0;i<7;i++){const d=parse(sel);d.setDate(d.getDate()-(d.getDay()+6)%7+i);const k=key(d);week.append(el("button",{className:(k===sel?"on ":"")+state(k),ariaLabel:nice(k),onclick:()=>{sel=k;render()}},el("small",{textContent:d.toLocaleDateString(undefined,{weekday:"short"})}),el("b",{textContent:d.getDate()}),el("small",{textContent:(nameOf(k)||"Rest").replace("Upper","Up").replace("Lower","Lo")})))}
+v.append(el("h1",{textContent:name||"Rest day"}),el("p",{textContent:nice(sel)}),el("section",{},el("b",{textContent:"Week goal: "+week.querySelectorAll(".done").length+" of "+planned(sel)+" workouts"}),el("progress",{className:"goal",max:planned(sel)||1,value:week.querySelectorAll(".done").length})),week,el("div",{className:"row"},pick,sw),swapper());
 if(!name){v.append(el("p",{textContent:"Recover, walk or stretch. To make up a session, pick it above."}));return}
 const list=exList(sel,name),total=list.length*2,bar=el("progress",{max:total||1,value:count(sel)}),txt=el("p",{textContent:count(sel)+" of "+total+" sets done"});
 v.append(el("div",{className:"hero"},txt,bar),el("details",{},el("summary",{textContent:"Before you start"}),el("p",{textContent:"Warm up 5 minutes, then 1–2 light sets of the first lift. Rest 1–3 minutes. Stop with 1–2 good reps left. Add a little weight once both sets reach the top of the rep range."})));
@@ -109,8 +125,8 @@ const mk=(f,label)=>el("input",{type:"number",inputMode:"decimal",min:0,value:cu
 s.append(el("div",{className:"set"},el("span",{textContent:j+1}),mk("r","reps"),mk("w","weight"),el("input",{type:"checkbox",checked:!!cur.done,disabled:!ready,ariaLabel:n+" set "+(j+1)+" done",onchange:e=>{if(e.target.checked&&!(+logs[sel]?.sets[id]?.r>0)){e.target.checked=false;cheer("Enter your reps first");return}set("done",e.target.checked)}})))}
 v.append(s)})}
 function planView(v){const L=P.list[edit],save=()=>{store("plan",P);render()};
-const which=el("select",{className:"wide",ariaLabel:"Workout to change"},...names.map((n,i)=>option(n,["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"][i]+": "+n)));which.value=edit;which.onchange=()=>{edit=which.value;render()};
-v.append(el("h1",{textContent:"Workout substitutes"}),el("p",{textContent:"Changes apply to days you haven’t logged yet. Past logs stay as they were."}),which);
+const which=el("select",{className:"wide",ariaLabel:"Workout to change"},...names.map((n,i)=>option(n,n)));which.value=edit;which.onchange=()=>{edit=which.value;render()};
+v.append(el("h1",{textContent:"Schedule and swaps"}),scheduleBox(),el("p",{textContent:"Changes apply to days you haven’t logged yet. Past logs stay as they were."}),which);
 const all=[...new Set([...Object.keys(LIB),...P.custom])];
 const chooser=(label,fn)=>{const c=el("select",{className:"wide",ariaLabel:label,disabled:!ready},option("",label),...all.filter(n=>!L.includes(n)).map(n=>option(n)));c.onchange=()=>fn(c.value);return c};
 L.forEach((n,i)=>v.append(el("section",{},el("h2",{textContent:(i+1)+". "+n}),chooser("Swap for…",x=>{L[i]=x;save()}),el("button",{className:"wide",textContent:"Remove",disabled:!ready,onclick:()=>{L.splice(i,1);save()}}))));
@@ -118,30 +134,30 @@ const own=el("input",{className:"wide",placeholder:"Or type your own exercise",a
 v.append(el("section",{},el("h2",{textContent:"Add an exercise"}),chooser("Pick from the list…",x=>{L.push(x);save()}),own,el("button",{className:"wide",textContent:"Add my exercise",disabled:!ready,onclick:()=>{const n=own.value.trim();if(!n||L.includes(n))return;if(!all.includes(n))P.custom.push(n);L.push(n);save()}})),el("button",{className:"wide",textContent:"Reset "+edit+" to the original",disabled:!ready,onclick:()=>{P.list[edit]=base()[edit];save()}}))}
 function calView(v){const y=month.getFullYear(),m=month.getMonth(),today=key(new Date()),first=Object.keys(logs).filter(k=>count(k)).sort()[0];
 const go=n=>{month=new Date(y,m+n,1,12);render()};
-v.append(el("h1",{textContent:month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}),el("div",{className:"row"},el("button",{textContent:"Previous month",onclick:()=>go(-1)}),el("button",{textContent:"Next month",onclick:()=>go(1)})));
+v.append(el("h1",{textContent:month.toLocaleDateString(undefined,{month:"long",year:"numeric"})}),el("div",{className:"row"},el("button",{textContent:"‹",ariaLabel:"Previous month",onclick:()=>go(-1)}),el("button",{textContent:"›",ariaLabel:"Next month",onclick:()=>go(1)})));
 const g=el("div",{className:"cal"},..."SMTWTFS".split("").map(t=>el("b",{textContent:t})));
 for(let i=0;i<new Date(y,m,1).getDay();i++)g.append(el("span"));
 const c={done:0,part:0,miss:0};
-for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const k=key(new Date(y,m,d,12));let s=state(k);if(!s&&first&&k>first&&k<today&&plan(k))s="miss";if(s)c[s]++;
-g.append(el("button",{textContent:d,className:s+(k===today?" today":""),ariaLabel:nice(k)+" "+s,onclick:()=>{sel=k;tab="day";render()}}))}
+for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const k=key(new Date(y,m,d,12));let s=state(k);if(!s&&first&&k>first&&k<today&&nameOf(k))s="miss";if(s)c[s]++;const t=s||(!nameOf(k)?"rest":k>=today?"sch":"");
+g.append(el("button",{textContent:d,className:t+(k===today?" today":"")+(k===sel?" sel":""),ariaLabel:nice(k)+", "+(nameOf(k)||"rest")+" "+s,onclick:()=>{sel=k;tab="day";render()}}))}
 v.append(el("section",{},g),el("div",{className:"stats"},...[["Finished",c.done],["Partial",c.part],["Missed",c.miss]].map(a=>el("div",{},a[0],el("b",{textContent:a[1]})))));
-const sc=el("select",{disabled:!ready},option(5,"5 days (Mon–Fri)"),option(6,"6 days (Mon–Sat)"));sc.value=days;
-sc.onchange=()=>{Object.keys(logs).forEach(k=>logs[k].days=logs[k].days||days);days=+sc.value;P.days=days;store("plan",P);render()};
-v.append(el("label",{className:"row"},"Schedule",sc))}
+v.append(el("p",{textContent:"Green: finished. Amber: partial. Red: missed. Dot: scheduled. Faded: rest."}),el("button",{className:"wide",textContent:"Edit weekly schedule",onclick:()=>{tab="plan";render();scrollTo(0,0)}}))}
 function histView(v){const today=key(new Date()),used=Object.keys(logs).filter(has).sort();v.append(el("h1",{textContent:"History"}));
 if(!used.length){v.append(el("p",{textContent:"Nothing logged yet. Fill in a set on the Workout tab and it shows up here."}));return}
-for(const d=parse(today);key(d)>=used[0];d.setDate(d.getDate()-1)){const k=key(d),name=has(k)?logs[k].workout:plan(k);if(!name)continue;const st=state(k);
+for(const d=parse(today);key(d)>=used[0];d.setDate(d.getDate()-1)){const k=key(d),name=has(k)?logs[k].workout:nameOf(k);if(!name)continue;const st=state(k);
 const box=el("details",{},el("summary",{textContent:nice(k)+": "+name+", "+(st==="done"?"Finished":st==="part"?"Partial":k===today?"Not finished yet":has(k)?"No sets checked":"Missed")}));
 if(has(k))exList(k,name).forEach((n,i)=>{const t=el("table",{},el("tr",{},...["Set","Reps","Weight","Done"].map(x=>el("th",{textContent:x}))));
 for(let j=0;j<3;j++){const s=logs[k].sets[i+"-"+j];if(s)t.append(el("tr",{},...[j+1,s.r||"–",s.w?s.w+" lb":"–",s.done?"Yes":"No"].map(x=>el("td",{textContent:x}))))}
 box.append(el("h2",{textContent:n}),t.rows.length>1?t:el("p",{textContent:"Not logged"}))});
 box.append(el("button",{className:"wide",textContent:"Edit this day",onclick:()=>{sel=k;tab="day";render()}}));v.append(el("section",{},box))}}
 for(const t in tabs)$(tabs[t]).onclick=()=>{gust();tab=t;if(t==="cal")month=parse(sel);render()};
-const usePlan=d=>{if(d&&d.list)P={list:{...base(),...d.list},custom:d.custom||[],name:d.name||"",quiet:!!d.quiet,light:!!d.light,days:d.days||5}};
+const usePlan=d=>{if(d&&d.list)P={list:{...base(),...d.list},custom:d.custom||[],hist:d.hist||[],name:d.name||"",quiet:!!d.quiet,light:!!d.light,days:d.days||5}};
 function panel(kind){const p=$("panel"),was=p.dataset.k;p.textContent="";p.dataset.k="";if(was===kind)return;p.dataset.k=kind;const s=el("section",{});
-if(kind==="menu")s.append(el("h2",{textContent:"Menu and settings"}),...[["tHist","History"],["tPlan","Swaps"]].map(a=>el("button",{className:"wide",textContent:a[1],onclick:()=>{$(a[0]).click();scrollTo(0,0)}})),el("button",{className:"wide",disabled:!ready,textContent:"Breeze animation: "+(P.quiet?"off":"on"),onclick:e=>{P.quiet=!P.quiet;e.target.textContent="Breeze animation: "+(P.quiet?"off":"on");store("plan",P)}}),el("button",{className:"wide",disabled:!ready,textContent:"Switch light or dark",onclick:()=>{P.light=!P.light;store("plan",P);render()}}));
+if(kind==="menu"){const row=(label,value,fn,off)=>el("button",{className:"opt",disabled:off,onclick:fn},el("span",{textContent:label}),el("b",{textContent:value}));
+const go=id=>()=>{$(id).click();scrollTo(0,0)},flip=f=>()=>{P[f]=!P[f];store("plan",P);render();panel("menu")};
+s.append(el("h2",{textContent:"Training"}),row("Schedule and swaps","›",go("tPlan")),row("History","›",go("tHist")),el("h2",{textContent:"Appearance"}),row("Theme",P.light?"Light":"Dark",flip("light"),!ready),row("Breeze animation",P.quiet?"Off":"On",flip("quiet"),!ready))}
 else{const y=new Date().getFullYear(),xp=totalXP(y);s.append(el("h2",{textContent:P.name||"Your account"}),el("p",{textContent:RANKS[rankOf(xp)][0]+", level "+(Math.floor(xp/1000)+1)+", "+xp+" XP in "+y}),el("input",{className:"wide",placeholder:"Your name",ariaLabel:"Your name",maxLength:30,value:P.name||"",disabled:!ready,oninput:e=>{P.name=e.target.value;s.firstChild.textContent=P.name||"Your account";face();store("plan",P)}}))}
-if(kind==="me")s.append(el("button",{className:"wide",textContent:"Sign out",onclick:()=>auth.signOut()}));p.append(s)}
+if(kind==="me")s.append(el("button",{className:"wide",textContent:"Sign out",onclick:async()=>{await Promise.all(Object.values(pending).map(f=>f()));auth.signOut()}}));p.append(s)}
 function face(){$("bMe").textContent=(P.name||"").trim().charAt(0).toUpperCase()||"👤"}
 $("bSet").onclick=()=>panel("menu");$("bMe").onclick=()=>panel("me");
 function nicer(s){const d=el("details",{className:"pick"},el("summary",{textContent:s.options[s.selectedIndex].text}),...[...s.options].filter(o=>o.value!==""||o.text==="Rest").map(o=>el("button",{textContent:o.text,className:"wide",disabled:s.disabled,onclick:()=>{d.open=false;s.value=o.value;s.onchange({target:s})}})));s.hidden=true;s.after(d)}
@@ -178,8 +194,8 @@ let weekly=true;
 async function board(box){try{await load()}catch(e){box.textContent="Couldn’t load friends. Check your connection and database rules.";return}
 const draw=()=>{box.textContent="";const val=p=>weekly?weekXP(p):num(p.xp);box.append(el("h2",{textContent:"Friends"}),el("div",{className:"row seg"},...[["This week",true],["Season",false]].map(a=>el("button",{textContent:a[0],ariaPressed:String(weekly===a[1]),onclick:()=>{weekly=a[1];draw()}}))));
 const max=Math.max(1,...players.map(val));[...players].sort((a,b)=>val(b)-val(a)).forEach((p,i)=>box.append(el("button",{className:"friend"+(p.id===mine()?" me":""),onclick:()=>profile(p)},el("b",{textContent:i+1}),medal(rankOf(num(p.xp)),38,step(num(p.xp))%3),el("span",{},p.name+(p.id===mine()?" (you)":""),bar(val(p),max)),el("b",{textContent:val(p)}))))};draw()}
-function homeView(v){const s=stats(new Date().getFullYear()),name=plan(key(new Date())),rival=el("section",{textContent:"Finding your next rival…"});
-v.append(el("h1",{textContent:"Hi, "+(P.name||(auth.currentUser.displayName||"there").split(" ")[0])}),hero(s.xp),tiles([["Week streak",s.streak],["Workouts",s.done+"/"+days],["Week XP",s.wk]]),el("button",{className:"cta",textContent:name?"Start "+name:"Rest day: view workouts",onclick:()=>{sel=key(new Date());$("tDay").click()}}),rival);
+function homeView(v){const s=stats(new Date().getFullYear()),name=nameOf(key(new Date())),rival=el("section",{textContent:"Finding your next rival…"});
+v.append(el("h1",{textContent:"Hi, "+(P.name||(auth.currentUser.displayName||"there").split(" ")[0])}),hero(s.xp),tiles([["Week streak",s.streak],["Workouts",s.done+"/"+planned(key(new Date()))],["Week XP",s.wk]]),el("button",{className:"cta",textContent:name?"Start "+name:"Rest day: view workouts",onclick:()=>{sel=key(new Date());$("tDay").click()}}),rival);
 load().then(()=>{const next=players.filter(p=>p.id!==mine()&&num(p.xp)>=s.xp).sort((a,b)=>a.xp-b.xp)[0];rival.textContent="";rival.append(el("h2",{textContent:next?"Next to pass: "+next.name:players.length>1?"You’re in the lead":"Invite a friend"}),el("p",{textContent:next?(num(next.xp)-s.xp+1)+" XP puts you ahead.":players.length>1?"Keep your streak to stay there.":"Send them your link to start competing."}),el("button",{className:"wide",textContent:"Compare with friends",onclick:()=>$("tRank").click()}))}).catch(()=>rival.textContent="Couldn’t load friends.")}
 function rankView(v){const y=new Date().getFullYear(),s=stats(y),bx=el("section",{textContent:"Loading friends…"});
 const years=[...new Set([String(y),...Object.keys(logs).filter(k=>count(k)&&k<=key(new Date())).map(k=>k.slice(0,4))])].sort().reverse();
